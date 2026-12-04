@@ -1,0 +1,33 @@
+2026-12-04T20:14:12.274001533Z ==> Cloning from https://github.com/PriyankaHundalekar/brandcontext-video-sync
+2026-12-04T20:14:13.373661638Z ==> Checking out commit 9ff988dacdda24174e59a7c2c885bfad05e4cb1a in branch main
+2026-12-04T20:14:14.897400802Z ==> Using Node.js version 24.22.1 (default)
+2026-12-04T20:14:14.89740571Z ==> Docs on specifying a Node.js version: https://render.com/docs/node-version
+2026-12-04T20:14:14.928504811Z ==> Running build command 'npm install'...
+2026-12-04T20:14:15.857038716Z 
+2026-12-04T20:14:15.857077235Z added 90 packages, and audited 91 packages in 826ms
+2026-12-04T20:14:15.857094402Z 
+2026-12-04T20:14:15.857189138Z 20 packages are looking for funding
+2026-12-04T20:14:15.857230863Z   run `npm fund` for details
+2026-12-04T20:14:15.858027243Z 
+2026-12-04T20:14:15.85803142Z found 0 vulnerabilities
+2026-12-04T20:14:16.853129666Z ==> Uploading build...
+2026-12-04T20:14:18.502935843Z ==> Uploaded in 1.5s. Compression took 0.1s
+2026-12-04T20:14:18.503067473Z ==> Build successful 🎉
+2026-12-04T20:14:19.333225155Z ==> Deploying...
+2026-12-04T20:14:19.396480158Z ==> Setting WEB_CONCURRENCY=1 by default, based on available CPUs in the instance
+2026-12-04T20:14:26.97082532Z ==> Running 'npm run start'
+2026-12-04T20:14:28.075509082Z 
+2026-12-04T20:14:28.075542664Z > brandcontext-video-sync@1.0.0 start
+2026-12-04T20:14:28.075549975Z > node server.js
+2026-12-04T20:14:28.075553575Z 
+2026-12-04T20:14:29.467547367Z Server running on http://localhost:10000
+2026-12-04T20:14:29.467924158Z Controller: http://localhost:10000/controller
+2026-12-04T20:14:29.467939589Z Display 1:  http://localhost:10000/display?id=display-1
+2026-12-04T20:14:29.46794718Z Display 2:  http://localhost:10000/display?id=display-2
+2026-12-04T20:14:30.660976695Z ==> Your service is live 🎉
+2026-12-04T20:14:30.77716005Z ==> 
+2026-12-04T20:14:30.779965165Z ==> ///////////////////////////////////////////////////////////
+2026-12-04T20:14:30.787435725Z ==> 
+2026-12-04T20:14:30.790271342Z ==> Available at your primary URL https://brandcontext-video-sync-qtdw.onrender.com
+2026-12-04T20:14:30.792704083Z ==> 
+2026-12-04T20:14:30.795114252Z ==> ///////////////////////////////////////////////////////////
