@@ -2,6 +2,15 @@
 
 A real-time multi-display video synchronization system built with **Node.js**, **Express**, and **Socket.IO**. A central **Controller** orchestrates playback state across multiple browser **Display** clients using server-authoritative anchor timing, NTP-lite clock offset estimation, smooth playback-rate nudging, and thresholded hard-seeks.
 
+## Live Deployment
+
+- **Hosted App (Render):** `https://brandcontext-video-sync-qtdw.onrender.com`
+- **Controller:** `https://brandcontext-video-sync-qtdw.onrender.com/controller`
+- **Display 1:** `https://brandcontext-video-sync-qtdw.onrender.com/display?id=display-1`
+- **Display 2:** `https://brandcontext-video-sync-qtdw.onrender.com/display?id=display-2`
+
+> **Note:** On Render's free tier, the service may spin down when idle; allow ~30–50 seconds for the first request to wake up.
+
 ## Architecture Overview
 
 - **Backend & State Orchestrator (`server.js`):**
@@ -14,7 +23,7 @@ A real-time multi-display video synchronization system built with **Node.js**, *
   - Displays session version, status, live expected position, estimated clock offset, and a per-display telemetry table.
 - **Display Client (`public/display.html`):**
   - Connects with a `displayId` query parameter (e.g., `?id=display-1`), estimates clock offset against the server (`time:ping` / `time:pong`), and renders a diagnostic HUD (`CLIENT ID`, `CONNECTION`, `PLAYER STATE`, `LOCAL POSITION`, `EXPECTED POSITION`, `DRIFT / CORRECTION`).
-  - Handles browser autoplay restrictions gracefully with a one-click **Enable Playback** unlock flow.
+  - Handles browser autoplay and unmuted audio restrictions with a one-click **Enable Playback** unlock flow.
 
 ## Synchronization & Drift Correction Model
 
@@ -46,3 +55,27 @@ brandcontext-video-sync/
 ├── package-lock.json
 ├── README.md
 └── server.js
+```
+
+## Setup & Local Run Instructions
+
+1. **Install dependencies:**
+   ```bash
+   npm install
+   ```
+2. **Configure environment (optional):**
+   Create a `.env` file if needed (e.g., `PORT=3000`). The app defaults to port `3000`.
+3. **Start the server:**
+   ```bash
+   npm start
+   ```
+4. **Open the apps locally:**
+   - Controller: `http://localhost:3000/controller`
+   - Display 1: `http://localhost:3000/display?id=display-1`
+   - Display 2: `http://localhost:3000/display?id=display-2`
+
+## Verification & Edge Cases Handled
+
+- **Multi-display Play / Pause / Seek / Restart / Video Switch:** Verified state version increments and synchronized updates across multiple display tabs.
+- **Autoplay & Audio Unlock:** Browsers may block autoplay or unmuted playback until user interaction; displays show an **Enable Playback** prompt when interaction is required.
+- **End-of-Clip vs. Active Session Clock:** Short test clips stop advancing `currentTime` at their natural duration even if the session remains in `PLAYING` state until paused or restarted.
