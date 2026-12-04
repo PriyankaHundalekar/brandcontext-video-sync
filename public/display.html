@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Display Client | Multi-Display Video Sync</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #090d16;
+      color: #f8fafc;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .wrapper {
+      width: 100%;
+      max-width: 860px;
+    }
+    video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 10px;
+      background: #000;
+      border: 1px solid #1e293b;
+    }
+    .hud {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 14px;
+      background: #111827;
+      padding: 14px;
+      border-radius: 8px;
+      border: 1px solid #1f2937;
+      font-family: monospace;
+      font-size: 0.85rem;
+    }
+    .hud div span {
+      color: #9ca3af;
+      display: block;
+      font-size: 0.7rem;
+    }
+    .banner {
+      background: #b45309;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      display: none;
+      justify-content: space-between;
+      align-items: center;
+    }
+    button {
+      background: #fff;
+      color: #000;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 4px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div id="autoplayBanner" class="banner">
+      <span>Browser blocked autoplay with audio. Click to enable sound & playback sync.</span>
+      <button id="unlockBtn">Enable Playback</button>
+    </div>
+
+    <video id="player" playsinline preload="auto"></video>
+
+    <div class="hud">
+      <div><span>CLIENT ID</span><strong id="hudId">-</strong></div>
+      <div><span>CONNECTION</span><strong id="hudConn">Connecting...</strong></div>
+      <div><span>PLAYER STATE</span><strong id="hudState">loading</strong></div>
+      <div><span>LOCAL POSITION</span><strong id="hudLocal">0.000s</strong></div>
+      <div><span>EXPECTED POSITION</span><strong id="hudExpected">0.000s</strong></div>
+      <div><span>DRIFT / CORRECTION</span><strong id="hudDrift">0 ms (none)</strong></div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const displayId = params.get('id') || `display-${Math.random().toString(36).substring(2, 6)}`;
+    document.getElementById('hudId').textContent = displayId;
+
+    const video = document.getElementById('player');
+    const socket = io({ query: { role: 'display', displayId } });
+
+    let authState = null;
+    let lastAppliedVersion = 0;
+    let clockOffsetMs = 0;
+    let rttMs = 0;
+    let lastHardSeekAt = 0;
+    let correctionMode = 'none';
+    let mediaErrorText = '';
+    let userUnlockedAudio = false;
+
+    const DEADBAND_MS = 40;
+    const HARD_SEEK_THRESHOLD_MS = 350;
+    const HARD_SEEK_COOLDOWN_MS = 2000;
+
+    video.addEventListener('error', () => {
+      const code = video.error ? video.error.code : 0;
+      mediaErrorText = `media-err-${code}`;
+      console.error('Video error code:', code, video.error);
+    });
+
+    video.addEventListener('canplay', () => {
+      mediaErrorText = '';
+      if (authState && authState.status === 'playing') {
+        const target = getExpectedPosition();
+        if (Math.abs(video.currentTime - target) > 0.25) {
+          video.currentTime = target;
+        }
+        safePlay();
+      }
+    });
+
+    function pingServer() {
+      socket.emit('time:ping', Date.now());
+    }
+    socket.on('time:pong', ({ clientSentTime, serverTime }) => {
+      const now = Date.now();
+      rttMs = now - clientSentTime;
+      clockOffsetMs = serverTime - (clientSentTime + rttMs / 2);
+    });
+    setInterval(pingServer, 5000);
+
+    socket.on('connect', () => {
+      document.getElementById('hudConn').textContent = 'Connected';
+      pingServer();
+    });
+    socket.on('disconnect', () => {
+      document.getElementById('hudConn').textContent = 'Disconnected';
+    });
+
+    function getExpectedPosition() {
+      if (!authState) return 0;
+      if (authState.status === 'paused') return authState.anchorPosition;
+      const serverNow = Date.now() + clockOffsetMs;
+      return authState.anchorPosition + Math.max(0, (serverNow - authState.anchorTimestamp) / 1000);
+    }
+
+    function getPlayerStateLabel() {
+      if (mediaErrorText) return mediaErrorText;
+      if (video.readyState < 2) return 'loading';
+      return video.paused ? 'paused' : 'playing';
+    }
+
+    async function safePlay() {
+      try {
+        video.muted = !userUnlockedAudio;
+        video.volume = 1.0;
+        await video.play();
+        if (userUnlockedAudio) {
+          document.getElementById('autoplayBanner').style.display = 'none';
+        }
+      } catch (err) {
+        // If unmuted autoplay was blocked, fall back to muted playback so sync still runs
+        if (!video.muted) {
+          video.muted = true;
+          try {
+            await video.play();
+          } catch (_) {}
+        }
+        if (video.readyState >= 2 && !userUnlockedAudio) {
+          document.getElementById('autoplayBanner').style.display = 'flex';
+        }
+      }
+    }
+
+    document.getElementById('unlockBtn').addEventListener('click', async () => {
+      userUnlockedAudio = true;
+      video.muted = false;
+      video.volume = 1.0;
+      try {
+        await video.play();
+        document.getElementById('autoplayBanner').style.display = 'none';
+      } catch (e) {
+        console.warn('Unable to start unmuted playback:', e);
+      }
+    });
+
+    socket.on('state:update', (state) => {
+      if (state.version < lastAppliedVersion) return;
+      lastAppliedVersion = state.version;
+
+      const videoChanged = !authState || authState.videoUrl !== state.videoUrl;
+      authState = state;
+
+      if (videoChanged) {
+        mediaErrorText = '';
+        video.src = state.videoUrl;
+        video.load();
+      }
+
+      const targetPos = getExpectedPosition();
+      if (video.readyState >= 1) {
+        video.currentTime = targetPos;
+      }
+      video.playbackRate = 1.0;
+      lastHardSeekAt = Date.now();
+
+      if (state.status === 'playing') {
+        safePlay();
+      } else {
+        video.pause();
+      }
+    });
+
+    setInterval(() => {
+      if (!authState) return;
+
+      const expected = getExpectedPosition();
+      const local = video.currentTime;
+      const driftMs = (local - expected) * 1000;
+      const absDrift = Math.abs(driftMs);
+      const now = Date.now();
+
+      if (authState.status === 'playing' && video.paused && video.readyState >= 2 && !mediaErrorText) {
+        safePlay();
+      } else if (authState.status === 'paused' && !video.paused) {
+        video.pause();
+      }
+
+      if (authState.status === 'playing' && video.readyState >= 2 && !mediaErrorText) {
+        if (absDrift <= DEADBAND_MS) {
+          if (video.playbackRate !== 1.0) video.playbackRate = 1.0;
+          correctionMode = 'in-sync';
+        } else if (absDrift > HARD_SEEK_THRESHOLD_MS) {
+          if (now - lastHardSeekAt > HARD_SEEK_COOLDOWN_MS) {
+            video.currentTime = expected;
+            video.playbackRate = 1.0;
+            lastHardSeekAt = now;
+            correctionMode = 'hard-seek';
+          } else {
+            correctionMode = 'cooldown';
+          }
+        } else {
+          if (driftMs < 0) {
+            video.playbackRate = 1.05;
+            correctionMode = 'rate-1.05x';
+          } else {
+            video.playbackRate = 0.95;
+            correctionMode = 'rate-0.95x';
+          }
+        }
+      } else {
+        video.playbackRate = 1.0;
+        correctionMode = mediaErrorText || (authState.status === 'paused' ? 'paused' : 'buffering');
+      }
+
+      document.getElementById('hudState').textContent = getPlayerStateLabel();
+      document.getElementById('hudLocal').textContent = `${local.toFixed(3)}s`;
+      document.getElementById('hudExpected').textContent = `${expected.toFixed(3)}s`;
+      const sign = driftMs > 0 ? '+' : '';
+      document.getElementById('hudDrift').textContent = `${sign}${Math.round(driftMs)} ms (${correctionMode})`;
+
+      socket.emit('display:telemetry', {
+        playbackState: getPlayerStateLabel(),
+        currentTime: local,
+        correctionMode,
+        rttMs
+      });
+    }, 200);
+  </script>
+</body>
+</html>

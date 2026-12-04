@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Controller | Multi-Display Video Sync</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
+    .container { max-width: 1000px; margin: 0 auto; }
+    h1 { margin-top: 0; font-size: 1.5rem; display: flex; align-items: center; gap: 12px; }
+    .badge { font-size: 0.75rem; padding: 4px 8px; border-radius: 999px; background: #1e293b; border: 1px solid #334155; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
+    select, button, input { padding: 10px 14px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 0.9rem; }
+    button { cursor: pointer; font-weight: 600; background: #2563eb; border-color: #2563eb; }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #334155; border-color: #475569; }
+    button.secondary:hover { background: #475569; }
+    .seek-bar { width: 100%; margin-top: 16px; cursor: pointer; }
+    .meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 12px; font-size: 0.9rem; }
+    .meta-box { background: #0f172a; padding: 12px; border-radius: 6px; border: 1px solid #334155; }
+    .meta-label { color: #94a3b8; font-size: 0.75rem; text-transform: uppercase; }
+    .meta-val { font-size: 1.1rem; font-weight: 700; margin-top: 4px; font-family: monospace; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 12px; border-bottom: 1px solid #334155; }
+    th { color: #94a3b8; font-weight: 600; }
+    .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+    .online { background: #22c55e; }
+    .offline { background: #ef4444; }
+    .drift-ok { color: #4ade80; font-family: monospace; }
+    .drift-warn { color: #facc15; font-family: monospace; }
+    .drift-bad { color: #f87171; font-family: monospace; font-weight: bold; }
+    a { color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>
+      BrandContext Sync Controller
+      <span id="connStatus" class="badge">Connecting...</span>
+    </h1>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Authoritative Playback Controls</strong>
+        <div>
+          Open Displays:
+          <a href="/display?id=display-1" target="_blank">Display 1</a> |
+          <a href="/display?id=display-2" target="_blank">Display 2</a>
+        </div>
+      </div>
+
+      <div class="controls">
+        <select id="videoSelect"></select>
+        <button id="playBtn">Play</button>
+        <button id="pauseBtn" class="secondary">Pause</button>
+        <button id="restartBtn" class="secondary">Restart</button>
+        <input type="number" id="seekInput" placeholder="Sec (e.g. 5)" min="0" step="0.5" style="width: 120px;" />
+        <button id="seekBtn" class="secondary">Seek</button>
+      </div>
+
+      <input type="range" id="seekSlider" class="seek-bar" min="0" max="60" step="0.1" value="0" />
+
+      <div class="meta-grid">
+        <div class="meta-box">
+          <div class="meta-label">State Version</div>
+          <div class="meta-val" id="metaVersion">-</div>
+        </div>
+        <div class="meta-box">
+          <div class="meta-label">Session Status</div>
+          <div class="meta-val" id="metaStatus">-</div>
+        </div>
+        <div class="meta-box">
+          <div class="meta-label">Expected Position</div>
+          <div class="meta-val" id="metaExpected">0.000s</div>
+        </div>
+        <div class="meta-box">
+          <div class="meta-label">Clock Offset</div>
+          <div class="meta-val" id="metaOffset">0 ms</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>Connected Display Clients</strong>
+      <table>
+        <thead>
+          <tr>
+            <th>Display ID</th>
+            <th>Connection</th>
+            <th>Player State</th>
+            <th>Reported Pos</th>
+            <th>Drift (ms)</th>
+            <th>Correction</th>
+            <th>RTT</th>
+          </tr>
+        </thead>
+        <tbody id="displaysTable">
+          <tr><td colspan="7" style="color:#94a3b8; text-align:center;">No displays connected yet. Open /display?id=display-1</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io({ query: { role: 'controller' } });
+    let authState = null;
+    let clockOffsetMs = 0;
+    let isDraggingSlider = false;
+
+    const videoSelect = document.getElementById('videoSelect');
+    const seekSlider = document.getElementById('seekSlider');
+
+    function syncClock() {
+      socket.emit('time:ping', Date.now());
+    }
+    socket.on('time:pong', ({ clientSentTime, serverTime }) => {
+      const now = Date.now();
+      const rtt = now - clientSentTime;
+      clockOffsetMs = serverTime - (clientSentTime + rtt / 2);
+      document.getElementById('metaOffset').textContent = `${Math.round(clockOffsetMs)} ms`;
+    });
+    setInterval(syncClock, 5000);
+
+    socket.on('connect', () => {
+      document.getElementById('connStatus').textContent = 'Connected';
+      syncClock();
+    });
+    socket.on('disconnect', () => {
+      document.getElementById('connStatus').textContent = 'Disconnected';
+    });
+
+    socket.on('videos:list', (videos) => {
+      videoSelect.innerHTML = videos.map(v => `<option value="${v.id}">${v.title}</option>`).join('');
+      if (authState) videoSelect.value = authState.videoId;
+    });
+
+    socket.on('state:update', (state) => {
+      authState = state;
+      videoSelect.value = state.videoId;
+      document.getElementById('metaVersion').textContent = `v${state.version}`;
+      document.getElementById('metaStatus').textContent = state.status.toUpperCase();
+    });
+
+    videoSelect.addEventListener('change', (e) => socket.emit('command:select_video', e.target.value));
+    document.getElementById('playBtn').addEventListener('click', () => socket.emit('command:play'));
+    document.getElementById('pauseBtn').addEventListener('click', () => socket.emit('command:pause'));
+    document.getElementById('restartBtn').addEventListener('click', () => socket.emit('command:restart'));
+    document.getElementById('seekBtn').addEventListener('click', () => {
+      const val = parseFloat(document.getElementById('seekInput').value);
+      if (!isNaN(val)) socket.emit('command:seek', val);
+    });
+
+    seekSlider.addEventListener('mousedown', () => isDraggingSlider = true);
+    seekSlider.addEventListener('mouseup', (e) => {
+      isDraggingSlider = false;
+      socket.emit('command:seek', parseFloat(e.target.value));
+    });
+
+    setInterval(() => {
+      if (!authState) return;
+      const serverNow = Date.now() + clockOffsetMs;
+      const expected = authState.status === 'paused'
+        ? authState.anchorPosition
+        : authState.anchorPosition + Math.max(0, (serverNow - authState.anchorTimestamp) / 1000);
+
+      document.getElementById('metaExpected').textContent = `${expected.toFixed(3)}s`;
+      if (!isDraggingSlider) seekSlider.value = expected;
+    }, 50);
+
+    socket.on('displays:update', (list) => {
+      const tbody = document.getElementById('displaysTable');
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="7" style="color:#94a3b8; text-align:center;">No displays connected yet.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map(d => {
+        const absDrift = Math.abs(d.driftMs);
+        const driftClass = absDrift < 40 ? 'drift-ok' : absDrift <= 350 ? 'drift-warn' : 'drift-bad';
+        const sign = d.driftMs > 0 ? '+' : '';
+        return `
+          <tr>
+            <td><strong>${d.displayId}</strong></td>
+            <td><span class="status-dot ${d.connected ? 'online' : 'offline'}"></span>${d.connected ? 'Online' : 'Offline'}</td>
+            <td>${d.playbackState}</td>
+            <td style="font-family:monospace;">${Number(d.currentTime).toFixed(3)}s</td>
+            <td class="${driftClass}">${sign}${d.driftMs} ms</td>
+            <td><code>${d.correctionMode}</code></td>
+            <td style="font-family:monospace;">${d.rttMs} ms</td>
+          </tr>
+        `;
+      }).join('');
+    });
+  </script>
+</body>
+</html>
